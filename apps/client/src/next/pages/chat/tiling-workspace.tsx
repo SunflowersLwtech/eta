@@ -230,15 +230,21 @@ export function NextTilingWorkspace(props: NextTilingWorkspaceProps) {
     }, sizesSaveDelayMs);
   });
 
-  // Close the columns of groups that are gone or archived, and keep the selected group open.
+  // Close the columns of groups that are gone or archived, and keep the selected group open, unless
+  // Captain holds the focus (the shell keeps a group selected while Captain's column alone is the
+  // strip; a group picked takes the focus, and opens then). A strip with no group column yet is
+  // filled once the kept columns are read back, and only if it never was.
   effect(() => {
     const list = groups();
+    const settled = restoreDone();
+    const focused = captainFocused();
     const pending = list.length > 0 ? restored() : undefined;
     const result = reconcileTiles({
       open: untracked(openIds),
       groups: list,
-      selected: props.selectedConversation,
+      selected: focused ? "" : props.selectedConversation,
       started,
+      settled,
       restored: pending,
     });
     if (pending) restored.set(undefined);
@@ -251,6 +257,13 @@ export function NextTilingWorkspace(props: NextTilingWorkspaceProps) {
       openIds.set(result.open);
     }
     if (result.select) props.onSelectConversation(result.select);
+    // Captain's column alone holds the focus: nothing else is there to hold it.
+    if (
+      !focused &&
+      result.open.every((id) => id === captainTile) &&
+      result.open.length > 0
+    )
+      captainFocused.set(true);
   });
 
   effect(() => {
@@ -428,12 +441,17 @@ export function NextTilingWorkspace(props: NextTilingWorkspaceProps) {
   }
 
   function closeColumn(slot: string) {
-    const result = closeTile(liveIds(), slot);
+    const result = closeTile(liveIds(), slot, props.captainId);
     if (!result) return;
     // The focus leaves at once, so the reader sees where it went while the column is still fading.
     if (slot === captainTile) captainFocused.set(false);
-    else if (props.selectedConversation === slot && result.next) {
-      props.onSelectConversation(result.next);
+    else if (result.next) {
+      if (props.selectedConversation === slot)
+        props.onSelectConversation(result.next);
+    } else {
+      // The last group column: Captain's column, all that is left, takes the focus. The group stays
+      // the shell's selection, and opens nothing while Captain holds the focus.
+      captainFocused.set(true);
     }
     const tileId = slot === captainTile ? props.captainId : slot;
     const from = tileId ? tileWidths[tileId] : undefined;
@@ -453,9 +471,10 @@ export function NextTilingWorkspace(props: NextTilingWorkspaceProps) {
         );
         return;
       }
-      // Picked again on its way out: it stays.
+      // Picked again on its way out: it stays. (The last group column closed stays the selection
+      // while Captain holds the focus: that is no pick, and a pick takes the focus from Captain.)
       if (
-        props.selectedConversation === slot ||
+        (!captainFocused() && props.selectedConversation === slot) ||
         (slot === captainTile && captainFocused())
       ) {
         stopClose(slot);
@@ -917,7 +936,8 @@ export function NextTilingWorkspace(props: NextTilingWorkspaceProps) {
                 resizing.set(false);
               }, resizeSettleMs);
             };
-            const canClose = () => closeTile(liveIds(), slot()) !== undefined;
+            const canClose = () =>
+              closeTile(liveIds(), slot(), props.captainId) !== undefined;
             const chatWidth = () => chatWidthOf(tileId());
             const panelWidth = () => panelWidthOf(tileId());
             /** The column is being dragged or reaching its place: drawn above the others, lifted off the strip. */

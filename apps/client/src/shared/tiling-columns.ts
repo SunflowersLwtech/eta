@@ -77,19 +77,20 @@ export function openTile(open: readonly string[], id: string): string[] {
 }
 
 /**
- * Closes `id`, or returns `undefined` when it may not close: one group column always stays (it
- * holds the selected group), and the strip never goes empty. `next` is the group column that takes
- * the focus if the closed one had it: the nearest to its left, else the first to its right.
+ * Closes `id`, or returns `undefined` when it may not close: the strip never goes empty (Captain's
+ * column, `captainId`, counts once its conversation is known; a last group column may close beside
+ * it, and Captain's column takes the focus then). `next` is the group column that takes the focus
+ * if the closed one had it: the nearest to its left, else the first to its right, else none.
  */
 export function closeTile(
   open: readonly string[],
   id: string,
+  captainId?: string,
 ): { open: string[]; next: string | undefined } | undefined {
   const index = open.indexOf(id);
   if (index < 0) return undefined;
   const rest = open.filter((item) => item !== id);
-  if (rest.length === 0) return undefined;
-  if (isGroupTile(id) && !rest.some(isGroupTile)) return undefined;
+  if (tileOrder(rest, captainId).length === 0) return undefined;
   const left = open.slice(0, index).filter(isGroupTile).at(-1);
   const right = open.slice(index + 1).find(isGroupTile);
   return { open: rest, next: left ?? right };
@@ -184,9 +185,11 @@ export function moveTile<T>(
 
 /**
  * The open columns after the groups or the selection changed. Columns of groups that are gone
- * or archived close; the selected group opens at the end when it is not open. A strip with no
- * group column yet starts with the selected group and the newest other one (the first two groups
- * when nothing is selected, `select` then naming the group to select).
+ * or archived close; the selected group opens at the end when it is not open (not while the strip
+ * is kept as Captain's column alone: that comes back so, whatever is selected). A strip never
+ * filled yet starts with the selected group and the newest other one (the first two groups when
+ * nothing is selected, `select` then naming the group to select), once the kept columns are read
+ * back; one the reader emptied since (Captain's column alone) stays as it is.
  */
 export function reconcileTiles(params: {
   open: readonly string[];
@@ -195,6 +198,8 @@ export function reconcileTiles(params: {
   selected: string;
   /** Whether the strip has been filled once: only the first fill adds a neighbor. */
   started: boolean;
+  /** Whether the kept columns have been read back: a strip with no group column is filled only once they have. */
+  settled?: boolean;
   /** Columns kept from the last visit: they replace the open ones when any of them still exist. */
   restored?: readonly string[];
 }): { open: string[]; started: boolean; select?: string } {
@@ -206,6 +211,9 @@ export function reconcileTiles(params: {
   if (restored.length > 0) {
     open = restored;
     started = true;
+    // Kept as Captain's column alone: it comes back so, whatever is selected (the shell keeps a
+    // group selected); a group picked opens its column then.
+    if (restored.every((id) => !isGroupTile(id))) return { open, started };
   }
   const selected = valid.has(params.selected) ? params.selected : "";
   if (selected) open = openTile(open, selected);
@@ -213,6 +221,9 @@ export function reconcileTiles(params: {
   if (params.groups.length === 0) return { open, started };
   const recent = newestFirst(params.groups);
   if (groupCount === 0) {
+    // Filled once before (the reader may have closed every group column since), or not yet known
+    // to be new: it stays as it is.
+    if (started || params.settled === false) return { open, started };
     const first = recent.slice(0, 2).map((g) => g.id);
     return {
       open: [...open, ...first],

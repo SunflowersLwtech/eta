@@ -181,6 +181,40 @@ test("Captain's column closes too, and the selected group keeps the focus", asyn
   app.dispose();
 });
 
+test("the last group column closes beside Captain's, which takes the focus and stays alone", async () => {
+  const app = await openTiling();
+  await app.waitFor("id:next-tiling-tile-design");
+  await app.press("id:next-captain-card");
+  await app.waitFor("id:next-tiling-tile-captain-chat");
+  await closeColumnFromMenu(app, "eta");
+  await closeColumnFromMenu(app, "design");
+  // Captain's column, all that is left: the focus is its, and no group is selected.
+  expect(columns(app, all)).toEqual(["captain-chat"]);
+  expect(app.accessibility("id:next-conv-row-eta")!.selected).toBe(false);
+  expect(app.accessibility("id:next-conv-row-design")!.selected).toBe(false);
+  // Alone, it has no menu: nothing to close, nowhere to move.
+  expect(
+    app.shows("id:next-tiling-tile-captain-chat >> id:next-chat-tile-menu"),
+  ).toBe(false);
+  await app.waitUntil(() => app.storage()[storedKey] === '["@captain"]');
+  // A group picked afterwards opens after Captain's column and takes the focus.
+  await app.press("id:next-conv-row-notes");
+  await app.waitFor("id:next-tiling-tile-notes");
+  expect(columns(app, all)).toEqual(["captain-chat", "notes"]);
+  expect(app.accessibility("id:next-conv-row-notes")!.selected).toBe(true);
+  app.dispose();
+
+  // After a reload the strip is Captain's column alone still: nothing fills it back.
+  const again = await openTiling({
+    [storedKey]: '["@captain"]',
+  });
+  await again.waitFor("id:next-tiling-tile-captain-chat");
+  await again.wait(300);
+  expect(columns(again, all)).toEqual(["captain-chat"]);
+  expect(again.accessibility("id:next-conv-row-eta")!.selected).toBe(false);
+  again.dispose();
+});
+
 test("the open columns come back in their order after a reload", async () => {
   const first = await openTiling();
   await first.waitFor("id:next-tiling-tile-design");

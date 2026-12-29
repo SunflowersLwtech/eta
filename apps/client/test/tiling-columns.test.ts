@@ -72,9 +72,15 @@ describe("closeTile", () => {
     });
   });
 
-  test("the last group column stays, even next to Captain's", () => {
-    expect(closeTile(["a"], "a")).toBeUndefined();
-    expect(closeTile([captainTile, "a"], "a")).toBeUndefined();
+  test("the last group column closes beside Captain's, and the focus is Captain's then", () => {
+    expect(closeTile([captainTile, "a"], "a", "cap")).toEqual({
+      open: [captainTile],
+      next: undefined,
+    });
+    expect(closeTile(["a", captainTile], "a", "cap")).toEqual({
+      open: [captainTile],
+      next: undefined,
+    });
   });
 
   test("Captain's column closes while a group column stays", () => {
@@ -85,7 +91,10 @@ describe("closeTile", () => {
   });
 
   test("the strip never goes empty, and an unknown column changes nothing", () => {
-    expect(closeTile([captainTile], captainTile)).toBeUndefined();
+    expect(closeTile([captainTile], captainTile, "cap")).toBeUndefined();
+    expect(closeTile(["a"], "a", "cap")).toBeUndefined();
+    // Captain's column counts only once its conversation is known.
+    expect(closeTile([captainTile, "a"], "a")).toBeUndefined();
     expect(closeTile(["a", "b"], "z")).toBeUndefined();
   });
 });
@@ -207,6 +216,76 @@ describe("reconcileTiles", () => {
         restored: ["old"],
       }).open,
     ).toEqual(["old"]);
+  });
+
+  test("a strip the reader emptied stays so: Captain's column alone, until a group is selected", () => {
+    expect(
+      reconcileTiles({
+        open: [captainTile],
+        groups,
+        selected: "",
+        started: true,
+      }),
+    ).toEqual({ open: [captainTile], started: true });
+    expect(
+      reconcileTiles({
+        open: [captainTile],
+        groups,
+        selected: "old",
+        started: true,
+      }),
+    ).toEqual({ open: [captainTile, "old"], started: true });
+    // Kept from the last visit the same way, whatever is selected (the shell keeps a group selected).
+    expect(
+      reconcileTiles({
+        open: [],
+        groups,
+        selected: "",
+        started: false,
+        restored: [captainTile],
+      }),
+    ).toEqual({ open: [captainTile], started: true });
+    expect(
+      reconcileTiles({
+        open: [],
+        groups,
+        selected: "old",
+        started: false,
+        restored: [captainTile, "gone"],
+      }),
+    ).toEqual({ open: [captainTile], started: true });
+  });
+
+  test("a strip with no group column is filled only once the kept columns are read back", () => {
+    expect(
+      reconcileTiles({
+        open: [],
+        groups,
+        selected: "",
+        started: false,
+        settled: false,
+      }),
+    ).toEqual({ open: [], started: false });
+    expect(
+      reconcileTiles({
+        open: [],
+        groups,
+        selected: "",
+        started: false,
+        settled: true,
+      }),
+    ).toEqual({ open: ["new", "mid"], started: true, select: "new" });
+    // Kept columns that all disappeared: a new strip all the same.
+    expect(
+      reconcileTiles({
+        open: [],
+        groups,
+        selected: "",
+        started: false,
+        settled: true,
+        restored: ["gone"],
+      }),
+    ).toEqual({ open: ["new", "mid"], started: true, select: "new" });
   });
 
   test("with no groups Captain's column stays", () => {
